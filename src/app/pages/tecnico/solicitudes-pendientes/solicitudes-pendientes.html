@@ -16,8 +16,8 @@
   </div>
 </div>
 
-@if (mensaje) {
-  <div class="alert alert-success" role="status">{{ mensaje }}</div>
+@if (mensaje()) {
+  <div class="alert alert-success" role="status">{{ mensaje() }}</div>
 }
 
 <div class="card">

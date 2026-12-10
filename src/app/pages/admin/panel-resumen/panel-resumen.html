@@ -56,15 +56,16 @@
                 <select class="form-select" [(ngModel)]="seleccion[s.codigo]"
                         [attr.aria-label]="'Nuevo técnico para ' + s.codigo">
                   <option [ngValue]="null">Elegir técnico</option>
-                  @for (t of tecnicos; track t.id) {
+                  @for (t of tecnicos(); track t.id) {
                     @if (t.id !== s.tecnicoId) {
                       <option [ngValue]="t.id">{{ t.nombre }} {{ t.apellidos }}</option>
                     }
                   }
                 </select>
                 <button type="button" class="btn btn-outline-secondary"
-                        [disabled]="!seleccion[s.codigo]" (click)="reasignar(s)">
-                  Reasignar
+                        [disabled]="!seleccion[s.codigo] || reasignandoCodigo() === s.codigo"
+                        (click)="reasignar(s)">
+                  {{ reasignandoCodigo() === s.codigo ? 'Guardando...' : 'Reasignar' }}
                 </button>
               </div>
             </td>

@@ -7,9 +7,9 @@
   </div>
   <div style="min-width: 280px">
     <label for="sel-cliente" class="form-label small fw-semibold">Cliente</label>
-    <select id="sel-cliente" class="form-select" [(ngModel)]="clienteId">
+    <select id="sel-cliente" class="form-select" [(ngModel)]="clienteSeleccionadoId">
       <option [ngValue]="0">Seleccionar cliente</option>
-      @for (c of clientes; track c.id) {
+      @for (c of clientes(); track c.id) {
         <option [ngValue]="c.id">{{ c.razonSocial }}</option>
       }
     </select>

@@ -1,28 +1,18 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { ApiService } from '../../services/api.service';
 
-import { tecnicos } from '../../data/datos';
+type RolUsuario = 'tecnico' | 'admin' | 'cliente';
 
-interface Usuario {
-  correo: string
-  clave: string
-  rol: 'tecnico' | 'admin' | 'cliente'
-  nombre: string
-  tecnicoId?: number
-  clienteId?: number
+interface CuentaDemo {
+  correo: string;
+  clave: string;
+  rol: RolUsuario;
+  nombre: string;
+  tecnicoId?: number;
+  clienteId?: number;
 }
-
-// Integrantes del equipo: cada uno tiene una cuenta de administrador y una de cliente.
-// Sus cuentas de técnico están en datos.ts (lista "tecnicos").
-// clienteId = número del cliente en datos.ts (lista "clientes")
-const INTEGRANTES = [
-  { nombre: 'Adrian',   usuario: 'adrian',   correoCliente: 'adrian_cliente@manpowergroup.pe', clienteId: 1 },
-  { nombre: 'Mario',    usuario: 'mario',    correoCliente: 'mario_cliente@alicorp.com.pe',    clienteId: 7 },
-  { nombre: 'Jesus',    usuario: 'jesus',    correoCliente: 'jesus_cliente@interbank.pe',      clienteId: 8 },
-  { nombre: 'Giordano', usuario: 'giordano', correoCliente: 'giordano_cliente@upc.edu.pe',     clienteId: 9 },
-  { nombre: 'Doylith',  usuario: 'doylith',  correoCliente: 'doylith_cliente@rimac.com.pe',    clienteId: 6 },
-];
 
 @Component({
   imports: [FormsModule],
@@ -31,53 +21,33 @@ const INTEGRANTES = [
   templateUrl: './login.html',
 })
 export class Login {
-  private router = inject(Router)
+  private router = inject(Router);
+  private api = inject(ApiService);
 
-  correo = ''
-  clave = ''
+  correo = '';
+  clave = '';
 
-  enviado = false
-  errorCredenciales = false
+  enviado = false;
+  cargando = false;
+  errorCredenciales = false;
 
-  // Cuentas de administrador y cliente (fijas + las de cada integrante)
-  private usuarios: Usuario[] = [
-    { correo: 'admin@exxoda.pe', clave: '123456', rol: 'admin', nombre: 'Juan Pérez' },
-    { correo: 'cliente@manpowergroup.pe', clave: '123456', rol: 'cliente', nombre: 'Victor Aguirre', clienteId: 1 },
-    ...INTEGRANTES.flatMap((p): Usuario[] => [
-      { correo: `${p.usuario}_admin@exxoda.pe`, clave: '123456', rol: 'admin', nombre: p.nombre },
-      { correo: p.correoCliente, clave: '123456', rol: 'cliente', nombre: p.nombre, clienteId: p.clienteId }
-    ])
-  ]
+  cuentasDemo = signal<CuentaDemo[]>([]);
 
-  private inicioPorRol: Record<Usuario['rol'], string> = {
-    tecnico: '/tecnico/pendientes',
-    admin: '/admin/panel',
-    cliente: '/cliente'
-  }
-
-  etiquetaRol: Record<Usuario['rol'], string> = {
+  etiquetaRol: Record<RolUsuario, string> = {
     admin: 'Administrador',
     tecnico: 'Técnico',
-    cliente: 'Cliente'
-  }
+    cliente: 'Cliente',
+  };
 
-  // Los técnicos salen de datos.ts, así también pueden entrar los que registra el administrador
-  private usuariosTecnicos(): Usuario[] {
-    return tecnicos.map(t => ({
-      correo: t.correo, clave: t.clave, rol: 'tecnico', nombre: `${t.nombre} ${t.apellidos}`.trim(), tecnicoId: t.id
-    }));
-  }
+  private inicioPorRol: Record<RolUsuario, string> = {
+    tecnico: '/tecnico/pendientes',
+    admin: '/admin/panel',
+    cliente: '/cliente',
+  };
 
-  // Todas las cuentas, ordenadas por rol para mostrarlas en el desplegable
-  cuentasDemo(): Usuario[] {
-    const orden = { admin: 0, tecnico: 1, cliente: 2 };
-    return [...this.usuarios, ...this.usuariosTecnicos()].sort((a, b) => orden[a.rol] - orden[b.rol]);
-  }
-
-  // Al hacer clic en una cuenta del desplegable se rellenan correo y contraseña
-  usarCuenta(cuenta: Usuario): void {
+  usarCuenta(cuenta: CuentaDemo): void {
     this.correo = cuenta.correo;
-    this.clave = cuenta.clave;
+    this.clave = cuenta.clave || '123456';
     this.errorCredenciales = false;
     this.enviado = false;
   }
@@ -86,20 +56,30 @@ export class Login {
     this.enviado = true;
     this.errorCredenciales = false;
 
-    if (!this.correo.trim() || !this.clave) return;
+    const correoLimpio = this.correo.trim().toLowerCase();
+    if (!correoLimpio || !this.clave || this.cargando) return;
 
-    const correo = this.correo.trim().toLowerCase();
-    const usuario = this.cuentasDemo().find(
-      u => u.correo.toLowerCase() === correo && u.clave === this.clave
-    );
+    this.cargando = true;
 
-    if (!usuario) {
-      this.errorCredenciales = true;
-      return;
-    }
+    this.api.login(correoLimpio, this.clave).subscribe({
+      next: (res: unknown) => {
+        this.cargando = false;
+        const usuario = res as Partial<CuentaDemo>;
 
-    const { clave, ...datosSesion } = usuario;   // no guardamos la contraseña
-    sessionStorage.setItem('usuario', JSON.stringify(datosSesion));
-    this.router.navigate([this.inicioPorRol[usuario.rol]]);
+        if (!usuario || !usuario.rol) {
+          this.errorCredenciales = true;
+          return;
+        }
+
+        const { clave: _omitida, ...datosSesion } = usuario;
+        sessionStorage.setItem('usuario', JSON.stringify(datosSesion));
+        const destino = this.inicioPorRol[usuario.rol] || '/';
+        this.router.navigate([destino]);
+      },
+      error: () => {
+        this.cargando = false;
+        this.errorCredenciales = true;
+      },
+    });
   }
 }

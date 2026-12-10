@@ -43,7 +43,7 @@
     <table class="table align-middle mb-0">
       <thead><tr><th>Nombre</th><th>Correo</th></tr></thead>
       <tbody>
-        @for (t of tecnicos; track t.id) {
+    @for (t of tecnicos(); track t.id) {
           <tr><td>{{ t.nombre }} {{ t.apellidos }}</td><td>{{ t.correo }}</td></tr>
         }
       </tbody>

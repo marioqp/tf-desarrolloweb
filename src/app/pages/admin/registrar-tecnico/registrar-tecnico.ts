@@ -1,6 +1,7 @@
-import { Component } from '@angular/core';
+import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { tecnicos } from '../../../data/datos';
+import { ApiService } from '../../../services/api.service';
+import { Tecnico } from '../../../data/datos';
 
 @Component({
   imports: [FormsModule],
@@ -8,43 +9,85 @@ import { tecnicos } from '../../../data/datos';
   styleUrl: './registrar-tecnico.css',
   templateUrl: './registrar-tecnico.html',
 })
-export class RegistrarTecnico {
-  tecnicos=tecnicos
+export class RegistrarTecnico implements OnInit {
+  private api = inject(ApiService);
 
-  nombre = ''
-  apellidos = ''
-  correo = ''
-  clave = ''
+  tecnicos = signal<Tecnico[]>([]);
+  cargando = signal<boolean>(true);
+  guardando = signal<boolean>(false);
 
-  enviado = false
-  errorCorreo = ''
-  exito = ''
+  nombre = '';
+  apellidos = '';
+  correo = '';
+  clave = '';
+
+  enviado = false;
+  errorCorreo = '';
+  errorApi = '';
+  exito = '';
+
+  ngOnInit(): void {
+    this.cargarTecnicos();
+  }
+
+  cargarTecnicos(): void {
+    this.cargando.set(true);
+    this.errorApi = '';
+
+    this.api.listarTecnicos().subscribe({
+      next: (lista) => {
+        this.tecnicos.set(Array.isArray(lista) ? lista : []);
+        this.cargando.set(false);
+      },
+      error: () => {
+        this.errorApi = 'No se pudieron cargar los técnicos desde la API.';
+        this.cargando.set(false);
+      },
+    });
+  }
 
   guardar(): void {
-    this.enviado = true
-    this.errorCorreo = ''
-    this.exito = ''
+    this.enviado = true;
+    this.errorCorreo = '';
+    this.errorApi = '';
+    this.exito = '';
 
-    if (!this.nombre.trim() || !this.apellidos.trim() || !this.correo.trim() || !this.clave)
+    if (!this.nombre.trim() || !this.apellidos.trim() || !this.correo.trim() || !this.clave) {
       return;
-
-    const correo = this.correo.trim().toLowerCase();
-    if (this.tecnicos.some(t => t.correo.toLowerCase() === correo)) {
-      this.errorCorreo = 'El correo ya está registrado.'
-      return
     }
 
-    const nuevoId = Math.max(0, ...this.tecnicos.map(t => t.id)) + 1
-    this.tecnicos.push({
-      id: nuevoId,
+    const correoNormalizado = this.correo.trim().toLowerCase();
+    if (this.tecnicos().some((t) => String(t.correo ?? '').toLowerCase() === correoNormalizado)) {
+      this.errorCorreo = 'El correo ya está registrado.';
+      return;
+    }
+
+    const siguienteId = Math.max(0, ...this.tecnicos().map((t) => Number(t.id) || 0)) + 1;
+    const nuevoTecnico: Tecnico = {
+      id: siguienteId,
       nombre: this.nombre.trim(),
       apellidos: this.apellidos.trim(),
       correo: this.correo.trim(),
-      clave: this.clave
-    })
-    this.exito = `${this.nombre.trim()} ${this.apellidos.trim()} fue registrado.`
+      clave: this.clave,
+    };
 
-    this.nombre = this.apellidos = this.correo = this.clave = ''
-    this.enviado = false
+    this.guardando.set(true);
+
+    this.api.crearTecnico(nuevoTecnico).subscribe({
+      next: () => {
+        this.guardando.set(false);
+        this.tecnicos.update((lista) => [...lista, nuevoTecnico]);
+        this.exito = `${nuevoTecnico.nombre} ${nuevoTecnico.apellidos} fue registrado.`;
+        this.nombre = '';
+        this.apellidos = '';
+        this.correo = '';
+        this.clave = '';
+        this.enviado = false;
+      },
+      error: () => {
+        this.guardando.set(false);
+        this.errorApi = 'No se pudo registrar el técnico en AWS.';
+      },
+    });
   }
 }

@@ -8,6 +8,12 @@
   </div>
 }
 
+@if (mensajeError()) {
+  <div class="alert alert-danger" role="alert">
+    {{ mensajeError() }}
+  </div>
+}
+
 <div class="row g-4">
   <div class="col-lg-8">
     <form (ngSubmit)="registrar()" class="card p-4" novalidate>
@@ -16,9 +22,11 @@
         <div class="col-md-6">
           <label for="cliente" class="form-label">Cliente</label>
           <select id="cliente" name="cliente" class="form-select" [(ngModel)]="clienteId"
-                  [class.is-invalid]="enviado && !clienteId">
-            <option [ngValue]="null">Selecciona un cliente</option>
-            @for (c of clientes; track c.id) {
+                  [class.is-invalid]="enviado && !clienteId" [disabled]="cargandoClientes()">
+            <option [ngValue]="null">
+              {{ cargandoClientes() ? 'Cargando clientes...' : 'Selecciona un cliente' }}
+            </option>
+            @for (c of clientes(); track c.id) {
               <option [ngValue]="c.id">{{ c.razonSocial }}</option>
             }
           </select>
@@ -91,7 +99,9 @@
 
       <div class="d-flex justify-content-end gap-2 mt-4">
         <a routerLink="/tecnico/pendientes" class="btn btn-outline-secondary">Cancelar</a>
-        <button type="submit" class="btn btn-exxoda">Registrar solicitud</button>
+        <button type="submit" class="btn btn-exxoda" [disabled]="guardando()">
+          {{ guardando() ? 'Guardando...' : 'Registrar solicitud' }}
+        </button>
       </div>
     </form>
   </div>

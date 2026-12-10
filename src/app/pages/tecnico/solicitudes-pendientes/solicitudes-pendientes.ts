@@ -1,48 +1,120 @@
-import { Component } from '@angular/core';
+import { Component, inject, signal, computed, OnInit } from '@angular/core';
+import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
-import { Prioridad, clasePrioridad, fechaComoNumero, nombreCliente, solicitudes, usuarioActual } from '../../../data/datos';
+import { ApiService } from '../../../services/api.service';
+import { Solicitud, Cliente } from '../../../data/datos';
 
 @Component({
-  imports: [RouterLink],
   selector: 'app-solicitudes-pendientes',
-  styleUrl: './solicitudes-pendientes.css',
+  standalone: true,
+  imports: [CommonModule, RouterLink],
   templateUrl: './solicitudes-pendientes.html',
+  styleUrl: './solicitudes-pendientes.css'
 })
-export class SolicitudesPendientes {
-  mensaje = '';
+export class SolicitudesPendientes implements OnInit {
+  private api = inject(ApiService);
 
-  nombreCliente = nombreCliente;
-  clasePrioridad = clasePrioridad;
+  solicitudes = signal<Solicitud[]>([]);
+  clientes = signal<Cliente[]>([]);
+  mensaje = signal<string>('');
+  cargando = signal<boolean>(true);
 
-  // HU10: pendientes ordenadas primero por prioridad y luego de la más antigua a la más reciente
-  pendientes() {
-    const orden: Record<Prioridad, number> = { 'Alta': 0, 'Media': 1, 'Baja': 2 };
-    return solicitudes
-      .filter(s => s.estado === 'Pendiente')
-      .sort((a, b) => orden[a.prioridad] - orden[b.prioridad] || fechaComoNumero(a.fecha) - fechaComoNumero(b.fecha));
+  private pesoPrioridad: Record<string, number> = {
+    'Alta': 1,
+    'Media': 2,
+    'Baja': 3
+  };
+
+  pendientes = computed(() => {
+    return this.solicitudes()
+      .filter((s) => s.estado === 'Pendiente' && !s.tecnicoId)
+      .sort((a, b) => {
+        const pa = this.pesoPrioridad[a.prioridad] ?? 99;
+        const pb = this.pesoPrioridad[b.prioridad] ?? 99;
+        if (pa !== pb) return pa - pb;
+        return String(a.fecha).localeCompare(String(b.fecha));
+      });
+  });
+
+  cantidadAltas = computed(() =>
+    this.pendientes().filter((s) => s.prioridad === 'Alta').length
+  );
+
+  ngOnInit(): void {
+    this.cargarDatos();
   }
 
-  cantidadAltas() {
-    let cantidad = 0;
-    for (let s of this.pendientes()) {
-      if (s.prioridad == 'Alta') {
-        cantidad++;
+  cargarDatos(): void {
+    this.cargando.set(true);
+
+    this.api.listarClientes().subscribe({
+      next: (listaClientes) => {
+        this.clientes.set(Array.isArray(listaClientes) ? listaClientes : []);
       }
-    }
-    return cantidad;
+    });
+
+    this.api.listarSolicitudes().subscribe({
+      next: (listaSolicitudes) => {
+        this.solicitudes.set(Array.isArray(listaSolicitudes) ? listaSolicitudes : []);
+        this.cargando.set(false);
+      },
+      error: () => {
+        this.mensaje.set('Error al cargar las solicitudes desde la API.');
+        this.cargando.set(false);
+      }
+    });
   }
 
-  // HU11: tomar una solicitud
-  tomar(codigo: string) {
-    if (confirm('¿Tomar la solicitud ' + codigo + '?')) {
-      const solicitud = solicitudes.find(s => s.codigo === codigo);
-      if (!solicitud || solicitud.estado !== 'Pendiente') {
-        this.mensaje = 'Esta solicitud ya fue tomada por otro técnico.';
-        return;
-      }
-      solicitud.estado = 'En atención';
-      solicitud.tecnicoId = usuarioActual()?.tecnicoId ?? null;
-      this.mensaje = 'Tomaste la solicitud ' + codigo;
+  nombreCliente(clienteId: number | string): string {
+    const encontrado = this.clientes().find((c) => String(c.id) === String(clienteId));
+    return encontrado ? encontrado.razonSocial : `Cliente #${clienteId}`;
+  }
+
+  clasePrioridad(prioridad: string): string {
+    switch (prioridad) {
+      case 'Alta':
+        return 'chip-alta';
+      case 'Media':
+        return 'chip-media';
+      case 'Baja':
+        return 'chip-baja';
+      default:
+        return '';
     }
+  }
+
+  tomar(codigo: string): void {
+    const sesionRaw = sessionStorage.getItem('sesion') || sessionStorage.getItem('usuario');
+    let tecnicoId: number | null = null;
+
+    if (sesionRaw) {
+      try {
+        const sesion = JSON.parse(sesionRaw);
+        const rawId = sesion.tecnicoId ?? sesion.id ?? null;
+        if (rawId !== null && rawId !== '') {
+          const parsed = Number(rawId);
+          tecnicoId = Number.isNaN(parsed) ? null : parsed;
+        }
+      } catch {
+        tecnicoId = null;
+      }
+    }
+
+    const cambios: Partial<Solicitud> = {
+      estado: 'En atención',
+      ...(tecnicoId !== null ? { tecnicoId } : {})
+    };
+
+    this.api.actualizarSolicitud(codigo, cambios).subscribe({
+      next: (actualizada) => {
+        this.solicitudes.update((lista) =>
+          lista.map((s) => (s.codigo === codigo ? { ...s, ...actualizada, ...cambios } : s))
+        );
+        this.mensaje.set(`Tomaste la solicitud ${codigo}. Ahora está "En atención".`);
+      },
+      error: () => {
+        this.mensaje.set(`No se pudo tomar la solicitud ${codigo}.`);
+      }
+    });
   }
 }
